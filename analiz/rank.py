@@ -14,7 +14,15 @@ if str(ROOT) not in sys.path:
 
 import pandas as pd
 
-from analiz.metrics import compute_metrics_dataframe, load_history_from_db, load_strategies_from_db
+from analiz.metrics import (
+    DEFAULT_SCORE_WEIGHTS,
+    SCORE_WEIGHT_COLUMNS,
+    add_weighted_score,
+    compute_metrics_dataframe,
+    load_history_from_db,
+    load_strategies_from_db,
+    parse_score_weights,
+)
 from lib.csv_export import write_dataframe_csv
 from lib.save import create_session
 
@@ -40,10 +48,12 @@ RANK_COLUMNS = [
     'sortino',
     'calmar',
     'positive_days_pct',
+    'score',
     'link_text',
 ]
 
 SORT_CHOICES = {
+    'score': ('score', False),
     'sharpe': ('sharpe', False),
     'sortino': ('sortino', False),
     'calmar': ('calmar', False),
@@ -91,8 +101,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         '--sort-by',
         choices=list(SORT_CHOICES),
-        default='sharpe',
-        help='Поле для сортировки (по умолчанию sharpe)',
+        default='score',
+        help='Поле для сортировки (по умолчанию score)',
+    )
+    parser.add_argument(
+        '--score-weights',
+        default=None,
+        metavar='ВЕСА',
+        help=(
+            'Веса составного score, через запятую. '
+            f'Имена: {", ".join(SCORE_WEIGHT_COLUMNS)}. '
+            'По умолчанию: '
+            + ','.join(f'{k}={v}' for k, v in DEFAULT_SCORE_WEIGHTS.items())
+        ),
     )
     parser.add_argument(
         '--min-days',
@@ -153,14 +174,23 @@ def format_period(from_date, to_date) -> str:
 
 def print_top_table(df: pd.DataFrame, limit: int = 10) -> None:
     display_cols = [
-        'rank', 'number', 'name', 'days', 'cagr_pct', 'max_drawdown_pct', 'sharpe', 'calmar',
+        'rank', 'number', 'name', 'days', 'cagr_pct', 'max_drawdown_pct', 'sharpe', 'calmar', 'score',
     ]
     available = [col for col in display_cols if col in df.columns]
     print(df[available].head(limit).to_string(index=False))
 
 
+def format_weights(weights: dict) -> str:
+    return ', '.join(f'{name}={value:g}' for name, value in weights.items())
+
+
 def main() -> int:
     args = parse_args()
+    try:
+        score_weights = parse_score_weights(args.score_weights)
+    except ValueError as exc:
+        print(exc)
+        return 1
     sort_col, ascending = SORT_CHOICES[args.sort_by]
 
     session = create_session()
@@ -191,6 +221,7 @@ def main() -> int:
         print('Нет стратегий, подходящих под фильтры и минимальную длину истории.')
         return 1
 
+    metrics_df = add_weighted_score(metrics_df, score_weights)
     metrics_df = metrics_df.sort_values(
         by=sort_col,
         ascending=ascending,
@@ -213,6 +244,7 @@ def main() -> int:
         )
     else:
         print(f'Стратегий в рейтинге: {total_count} (min_days={args.min_days}, sort={args.sort_by})')
+    print(f'Score: {format_weights(score_weights)} (перцентили внутри выборки, 0–100)')
     print(f'Время расчёта: {elapsed:.2f} с')
     print(f'CSV: {output_path.resolve()}')
     print()

@@ -27,7 +27,26 @@ METRIC_COLUMNS = [
     'sortino',
     'calmar',
     'positive_days_pct',
+    'score',
 ]
+
+# Имена в CLI (--score-weights) → колонки метрик. Везде «выше лучше»
+# (max_drawdown_pct отрицательный: −5 лучше, чем −40).
+SCORE_WEIGHT_COLUMNS = {
+    'sharpe': 'sharpe',
+    'calmar': 'calmar',
+    'cagr': 'cagr_pct',
+    'sortino': 'sortino',
+    'drawdown': 'max_drawdown_pct',
+}
+
+DEFAULT_SCORE_WEIGHTS = {
+    'sharpe': 0.35,
+    'calmar': 0.25,
+    'cagr': 0.20,
+    'sortino': 0.10,
+    'drawdown': 0.10,
+}
 
 
 def _to_date(value: date | datetime) -> date:
@@ -198,4 +217,69 @@ def compute_metrics_dataframe(
     if strategies_df is not None and not strategies_df.empty:
         result = result.merge(strategies_df, on='strategy_id', how='left')
 
+    return result
+
+
+def parse_score_weights(text: str | None) -> dict[str, float]:
+    """Разбор 'sharpe=0.4,calmar=0.3,cagr=0.3'. Пусто — веса по умолчанию."""
+    if not text or not str(text).strip():
+        return dict(DEFAULT_SCORE_WEIGHTS)
+
+    weights: dict[str, float] = {}
+    for part in str(text).split(','):
+        chunk = part.strip()
+        if not chunk:
+            continue
+        if '=' not in chunk:
+            raise ValueError(
+                f'Неверный вес {chunk!r}. Формат: имя=число, например sharpe=0.35',
+            )
+        name, raw = chunk.split('=', 1)
+        key = name.strip().lower()
+        if key not in SCORE_WEIGHT_COLUMNS:
+            allowed = ', '.join(SCORE_WEIGHT_COLUMNS)
+            raise ValueError(f'Неизвестная метрика {key!r}. Допустимы: {allowed}')
+        try:
+            value = float(raw.strip().replace(',', '.'))
+        except ValueError as exc:
+            raise ValueError(f'Вес для {key} должен быть числом, получено {raw!r}') from exc
+        if value < 0:
+            raise ValueError(f'Вес {key} не может быть отрицательным')
+        weights[key] = value
+
+    if not weights or sum(weights.values()) <= 0:
+        raise ValueError('Сумма весов score должна быть > 0')
+    return weights
+
+
+def add_weighted_score(
+    metrics_df: pd.DataFrame,
+    weights: dict[str, float] | None = None,
+) -> pd.DataFrame:
+    """score 0..100: взвешенная сумма перцентилей метрик внутри текущей выборки."""
+    result = metrics_df.copy()
+    if result.empty:
+        result['score'] = pd.Series(dtype=float)
+        return result
+
+    used = dict(weights) if weights is not None else dict(DEFAULT_SCORE_WEIGHTS)
+    if not used or sum(used.values()) <= 0:
+        raise ValueError('Сумма весов score должна быть > 0')
+
+    weighted = pd.Series(0.0, index=result.index)
+    weight_sum = pd.Series(0.0, index=result.index)
+    for alias, weight in used.items():
+        if weight == 0:
+            continue
+        column = SCORE_WEIGHT_COLUMNS[alias]
+        if column not in result.columns:
+            continue
+        values = pd.to_numeric(result[column], errors='coerce')
+        percentile = values.rank(method='average', pct=True)
+        present = percentile.notna()
+        weighted = weighted + percentile.fillna(0.0) * weight
+        weight_sum = weight_sum + present.astype(float) * weight
+
+    score = np.where(weight_sum > 0, 100.0 * weighted / weight_sum, np.nan)
+    result['score'] = np.round(score.astype(float), 2)
     return result
