@@ -75,6 +75,28 @@ def max_drawdown(equity: np.ndarray) -> float:
     return float(dd.min()) if len(dd) else 0.0
 
 
+def cagr_claimed_delta(cagr_pct: float | None, annual_income) -> float | None:
+    """cagr_pct − заявленная годовая, в процентных пунктах. None если нет одного из чисел."""
+    if cagr_pct is None or annual_income is None or annual_income == '':
+        return None
+    try:
+        claimed = float(annual_income)
+    except (TypeError, ValueError):
+        return None
+    return round(float(cagr_pct) - claimed, 3)
+
+
+def is_cagr_mismatch(
+    cagr_pct: float | None,
+    annual_income,
+    threshold_pp: float,
+) -> bool:
+    delta = cagr_claimed_delta(cagr_pct, annual_income)
+    if delta is None:
+        return False
+    return abs(delta) > threshold_pp
+
+
 def intersect_indexes(indexes: list) -> pd.Index:
     """Пересечение дат нескольких рядов, по возрастанию. Без дат — пустой Index."""
     if not indexes:

@@ -1,6 +1,27 @@
+from __future__ import annotations
+
 import re
 
 BADGES = frozenset({'ИИС', 'NEW', 'Копилка', 'Бонус'})
+
+ANNUAL_INCOME_IN_TEXT = re.compile(
+    r'среднегодовая\s+доходность\s*[:\-]?\s*([+-]?\d+(?:[.,]\d+)?)\s*%',
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def parse_annual_income_from_text(text: str) -> float | None:
+    """Достаёт заявленную среднегодовую доходность, % из текста страницы карточки."""
+    if not text:
+        return None
+    match = ANNUAL_INCOME_IN_TEXT.search(text)
+    if not match:
+        return None
+    raw = match.group(1).replace(',', '.')
+    try:
+        return float(raw)
+    except ValueError:
+        return None
 
 
 class StrategyInfo:
