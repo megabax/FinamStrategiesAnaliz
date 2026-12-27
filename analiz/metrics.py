@@ -60,10 +60,19 @@ def equity_curve(returns_pct: Iterable[float]) -> np.ndarray:
     return np.cumprod(1.0 + r)
 
 
+def drawdown_curve(equity: np.ndarray) -> np.ndarray:
+    """Просадка от пика: equity / running_max - 1 (отрицательные доли)."""
+    arr = np.asarray(equity, dtype=float)
+    if len(arr) == 0:
+        return arr
+    peak = np.maximum.accumulate(arr)
+    safe_peak = np.where(peak == 0, 1.0, peak)
+    return arr / safe_peak - 1.0
+
+
 def max_drawdown(equity: np.ndarray) -> float:
-    peak = np.maximum.accumulate(equity)
-    drawdown = equity / peak - 1.0
-    return float(drawdown.min())
+    dd = drawdown_curve(equity)
+    return float(dd.min()) if len(dd) else 0.0
 
 
 def compute_strategy_metrics(
