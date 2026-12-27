@@ -75,6 +75,16 @@ def max_drawdown(equity: np.ndarray) -> float:
     return float(dd.min()) if len(dd) else 0.0
 
 
+def intersect_indexes(indexes: list) -> pd.Index:
+    """Пересечение дат нескольких рядов, по возрастанию. Без дат — пустой Index."""
+    if not indexes:
+        return pd.Index([])
+    common = indexes[0]
+    for idx in indexes[1:]:
+        common = common.intersection(idx)
+    return common.sort_values()
+
+
 def compute_strategy_metrics(
     returns_pct: Iterable[float],
     risk_free_rate: float = 0.0,

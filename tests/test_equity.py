@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 
-from analiz.metrics import compute_strategy_metrics, drawdown_curve, equity_curve, max_drawdown
+from analiz.metrics import (
+    compute_strategy_metrics,
+    drawdown_curve,
+    equity_curve,
+    intersect_indexes,
+    max_drawdown,
+)
 
 
 def test_equity_curve_compounds_daily_pct():
@@ -28,3 +35,17 @@ def test_max_drawdown_matches_rank_metric():
     equity = equity_curve(returns)
     metrics = compute_strategy_metrics(returns)
     assert metrics['max_drawdown_pct'] == round(max_drawdown(equity) * 100.0, 3)
+
+
+def test_intersect_indexes_keeps_only_shared_sorted_dates():
+    a = pd.date_range('2024-01-01', periods=5, freq='D')
+    b = pd.date_range('2024-01-03', periods=5, freq='D')
+    c = pd.date_range('2024-01-04', periods=4, freq='D')
+    common = intersect_indexes([a, b, c])
+    assert list(common) == list(pd.date_range('2024-01-04', periods=2, freq='D'))
+
+
+def test_intersect_indexes_empty_on_no_overlap():
+    a = pd.date_range('2024-01-01', periods=2, freq='D')
+    b = pd.date_range('2024-02-01', periods=2, freq='D')
+    assert len(intersect_indexes([a, b])) == 0
